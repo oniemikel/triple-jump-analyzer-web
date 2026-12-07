@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import ImageZoomViewer, { type ViewerMode } from "@/components/ImageZoomViewer";
+import { compressImage } from "@/utils/imageCompress";
 import type {
   AnalysisItem,
   AnalyzeResponse,
@@ -224,11 +225,12 @@ export default function Workbench() {
       ? { ...entry, status: "processing", error: null }
       : entry));
     const startedAt = performance.now();
-    const formData = new FormData();
-    formData.append("image", item.file);
-    formData.append("direction", options.direction);
-    formData.append("include_topdown", String(options.includeTopdown));
     try {
+      const uploadFile = await compressImage(item.file);
+      const formData = new FormData();
+      formData.append("image", uploadFile);
+      formData.append("direction", options.direction);
+      formData.append("include_topdown", String(options.includeTopdown));
       const response = await fetch("/api/analyze", { method: "POST", body: formData });
       const body = await response.json() as AnalyzeResponse & ApiErrorResponse;
       if (!response.ok) {

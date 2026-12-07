@@ -33,6 +33,7 @@ pnpm dev
 ## API プロキシ
 
 - `GET /api/health` → `${BACKEND_API_URL}/api/v1/health`（8秒タイムアウト）
-- `POST /api/analyze` → `${BACKEND_API_URL}/api/v1/images/triple-jump/analyze`（Bearer 認証、120秒タイムアウト）
+- `POST /api/analyze` → `${BACKEND_API_URL}/api/v1/images/triple-jump/analyze`（Bearer 認証、55秒タイムアウト、Vercel関数上限60秒）
 - 解析プロキシは JPG / JPEG / PNG / WEBP、最大10 MBを検証します。
+- 送信前にブラウザの Canvas で長辺1920px・JPEG品質0.85へ圧縮します。1 MiB未満かつ長辺1920px以下の画像は元ファイルをそのまま送信します。
 
