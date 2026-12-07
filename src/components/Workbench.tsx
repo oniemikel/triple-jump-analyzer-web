@@ -3,12 +3,10 @@
 import {
   Activity,
   AlertCircle,
-  ArrowDown,
   ArrowLeftRight,
-  ArrowUp,
+  Camera,
   Check,
   CheckCircle2,
-  ChevronDown,
   Circle,
   Clock3,
   Download,
@@ -18,16 +16,17 @@ import {
   ImagePlus,
   LoaderCircle,
   Play,
+  Plus,
   RefreshCw,
   Search,
-  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Upload,
   X,
   Zap,
+  CloudUpload,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import ImageZoomViewer, { type ViewerMode } from "@/components/ImageZoomViewer";
 import { compressImage } from "@/utils/imageCompress";
 import type {
@@ -53,7 +52,7 @@ type SavedReview = Record<string, { flagged: boolean; note: string }>;
 type BackendState = "checking" | "online" | "offline";
 
 function getStorageKey(file: File) {
-  return `${file.name}:${file.size}:${file.lastModified}`;
+  return file.name;
 }
 
 function getDecision(result: AnalyzeResponse | null): "VALID" | "FOUL" | "PARTIAL" | "NOT DETECTED" | null {
@@ -160,6 +159,8 @@ export default function Workbench() {
   const resultsCount = items.filter((item) => item.status === "complete" || item.status === "error").length;
   const completedCount = items.filter((item) => item.status === "complete").length;
   const progress = items.length ? Math.round((resultsCount / items.length) * 100) : 0;
+  const hasRunnableItems = items.some((item) => item.status === "queued" || item.status === "error");
+  const hasExportableResults = completedCount > 0;
 
   const checkHealth = useCallback(async () => {
     setBackendState("checking");
@@ -214,6 +215,12 @@ export default function Workbench() {
     }
   }, []);
 
+  const handleDrop = async (event: DragEvent<HTMLElement>) => {
+    event.preventDefault();
+    setIsDragging(false);
+    addFiles(await collectDroppedFiles(event.dataTransfer.items));
+  };
+
   const updateReview = (id: string, values: Partial<Pick<AnalysisItem, "flagged" | "note">>) => {
     setItems((current) => current.map((item) => item.id === id ? { ...item, ...values } : item));
   };
@@ -250,7 +257,9 @@ export default function Workbench() {
     if (runningRef.current || items.length === 0) return;
     runningRef.current = true;
     setIsRunning(true);
-    const ids = itemRefs.current.filter((item) => item.status !== "processing").map((item) => item.id);
+    const ids = itemRefs.current
+      .filter((item) => item.status === "queued" || item.status === "error")
+      .map((item) => item.id);
     let cursor = 0;
     const options = { direction, includeTopdown };
     const worker = async () => {
@@ -290,10 +299,11 @@ export default function Workbench() {
   );
 
   const exportCsv = () => {
-    if (!items.length) return;
+    const exportableItems = items.filter((item) => item.status === "complete");
+    if (!exportableItems.length) return;
     const rows = [
       ["filename", "decision", "distance_cm", "direction", "used_zoom", "processing_time_ms", "flagged", "note"],
-      ...items.map((item) => [
+      ...exportableItems.map((item) => [
         item.file.name,
         getDecision(item.result) ?? item.status.toUpperCase(),
         item.result?.metrics?.distance_cm ?? "",
@@ -319,25 +329,94 @@ export default function Workbench() {
         <div className="brand-lockup">
           <div className="brand-mark"><Activity size={21} strokeWidth={2.2} /></div>
           <div>
-            <div className="brand-title">Triple Jump Tracker <span>Workbench</span></div>
-            <div className="brand-caption">TAKE-OFF ANALYSIS · FIELD REVIEW</div>
+            <div className="brand-title">Triple Jump Tracker</div>
+            <div className="brand-caption">FIELD ANALYTICS <span>·</span> TAKE-OFF REVIEW</div>
           </div>
         </div>
         <div className="header-actions">
           <div className={`connection-pill connection-${backendState}`} title={backendMessage || "Analysis API health"}>
             <span className="connection-dot" />
-            <span>{backendState === "checking" ? "CHECKING" : backendState.toUpperCase()}</span>
+            <span>{backendState === "checking" ? "Connecting" : backendState === "online" ? "Online" : "Offline"}</span>
           </div>
           <button type="button" className="icon-button health-button" onClick={() => void checkHealth()} title="接続を再確認">
             <RefreshCw size={15} className={backendState === "checking" ? "spin" : ""} />
           </button>
-          <span className="header-divider" />
-          <button type="button" className="button button-export" onClick={exportCsv} disabled={!items.length}>
-            <Download size={15} /> <span>CSV エクスポート</span>
+          <button type="button" className="button button-add" onClick={() => fileInputRef.current?.click()}>
+            <Plus size={16} /> <span>画像を追加</span>
+          </button>
+          <button type="button" className="button button-export" onClick={exportCsv} disabled={!hasExportableResults}>
+            <Download size={15} /> <span>CSV出力</span>
           </button>
         </div>
       </header>
 
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        multiple
+        className="hidden-input"
+        onChange={(event) => {
+          addFiles(Array.from(event.target.files ?? []));
+          event.target.value = "";
+        }}
+      />
+      <input
+        ref={folderInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="hidden-input"
+        onChange={(event) => {
+          addFiles(Array.from(event.target.files ?? []));
+          event.target.value = "";
+        }}
+      />
+
+      {items.length === 0 ? (
+        <section
+          className="welcome-screen"
+          onDragEnter={(event) => { event.preventDefault(); setIsDragging(true); }}
+          onDragOver={(event) => event.preventDefault()}
+          onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setIsDragging(false); }}
+          onDrop={handleDrop}
+        >
+          <div className="welcome-copy">
+            <span className="welcome-kicker"><span className="live-dot" /> SMART TAKE-OFF ANALYSIS</span>
+            <h1>Every attempt.<br /><span>Measured with precision.</span></h1>
+            <p>踏切板と足元が写った写真から、踏切距離とファウルをすばやく確認。<br />画像を追加して、次の一歩につながるレビューを始めましょう。</p>
+            <div className="welcome-proof">
+              <span><CheckCircle2 size={15} /> 複数枚をまとめて解析</span>
+              <span><CheckCircle2 size={15} /> 距離・ファウルを自動判定</span>
+              <span><CheckCircle2 size={15} /> CSVで記録をエクスポート</span>
+            </div>
+          </div>
+          <div className={`welcome-drop-card ${isDragging ? "dropzone-active" : ""}`} onClick={() => fileInputRef.current?.click()}>
+            <div className="welcome-drop-icon"><CloudUpload size={27} strokeWidth={1.6} /></div>
+            <h2>試技写真を追加</h2>
+            <p>踏切板と足元がはっきり写る写真がおすすめです</p>
+            <div className="welcome-actions">
+              <button type="button" className="button button-primary" onClick={(event) => { event.stopPropagation(); fileInputRef.current?.click(); }}>
+                <ImagePlus size={16} /> 写真を選択
+              </button>
+              <button type="button" className="button button-secondary" onClick={(event) => { event.stopPropagation(); folderInputRef.current?.click(); }}>
+                <FolderOpen size={15} /> フォルダから追加
+              </button>
+            </div>
+            <span className="welcome-formats">ここにドラッグ＆ドロップ · JPG / PNG / WEBP · 最大 10 MB / 枚</span>
+          </div>
+          {validationErrors.length > 0 && (
+            <div className="validation-list welcome-validation" role="alert">
+              <div className="validation-heading"><AlertCircle size={14} /> 追加できないファイル</div>
+              {validationErrors.slice(0, 4).map((error) => <p key={error}>{error}</p>)}
+              {validationErrors.length > 4 && <p>ほか {validationErrors.length - 4} 件</p>}
+              <button type="button" onClick={() => setValidationErrors([])} aria-label="Dismiss errors"><X size={13} /></button>
+            </div>
+          )}
+          <span className="welcome-footnote"><Camera size={13} /> スマートフォンではカメラから直接撮影できます</span>
+        </section>
+      ) : (
       <div className="workspace-grid">
         <aside className="left-panel panel">
           <div className="panel-title-row">
@@ -349,35 +428,9 @@ export default function Workbench() {
             onDragEnter={(event) => { event.preventDefault(); setIsDragging(true); }}
             onDragOver={(event) => event.preventDefault()}
             onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setIsDragging(false); }}
-            onDrop={async (event) => {
-              event.preventDefault();
-              setIsDragging(false);
-              addFiles(await collectDroppedFiles(event.dataTransfer.items));
-            }}
+            onDrop={handleDrop}
             onClick={() => fileInputRef.current?.click()}
           >
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".jpg,.jpeg,.png,.webp"
-              multiple
-              className="hidden-input"
-              onChange={(event) => {
-                addFiles(Array.from(event.target.files ?? []));
-                event.target.value = "";
-              }}
-            />
-            <input
-              ref={folderInputRef}
-              type="file"
-              accept=".jpg,.jpeg,.png,.webp"
-              multiple
-              className="hidden-input"
-              onChange={(event) => {
-                addFiles(Array.from(event.target.files ?? []));
-                event.target.value = "";
-              }}
-            />
             <div className="drop-icon"><ImagePlus size={21} /></div>
             <strong>画像をドロップ</strong>
             <span>またはクリックして複数選択</span>
@@ -398,14 +451,23 @@ export default function Workbench() {
 
           <div className="section-rule" />
           <div className="settings-heading"><span className="eyebrow">ANALYSIS SETUP</span></div>
-          <label className="field-label" htmlFor="direction">助走方向</label>
-          <div className="select-wrap">
-            <select id="direction" value={direction} onChange={(event) => setDirection(event.target.value as RunDirection)}>
-              <option value="auto">自動判定（Auto）</option>
-              <option value="ltr">左 → 右（L → R）</option>
-              <option value="rtl">右 → 左（R → L）</option>
-            </select>
-            <ChevronDown size={15} />
+          <span className="field-label">助走方向</span>
+          <div className="direction-segments" role="group" aria-label="助走方向">
+            {([
+              ["auto", "自動", "AUTO"],
+              ["ltr", "左 → 右", "L → R"],
+              ["rtl", "右 → 左", "R → L"],
+            ] as const).map(([value, label, detail]) => (
+              <button
+                type="button"
+                key={value}
+                className={direction === value ? "direction-active" : ""}
+                aria-pressed={direction === value}
+                onClick={() => setDirection(value)}
+              >
+                <span>{label}</span><small>{detail}</small>
+              </button>
+            ))}
           </div>
           <div className="setting-toggle">
             <div className="toggle-copy">
@@ -428,7 +490,7 @@ export default function Workbench() {
               ))}
             </div>
           </div>
-          <button type="button" className="button button-run" onClick={() => void runBatch()} disabled={!items.length || isRunning}>
+          <button type="button" className="button button-run" onClick={() => void runBatch()} disabled={!hasRunnableItems || isRunning}>
             {isRunning ? <LoaderCircle size={17} className="spin" /> : <Play size={16} fill="currentColor" />}
             {isRunning ? "解析中..." : "一括解析を実行"}
           </button>
@@ -452,7 +514,7 @@ export default function Workbench() {
                 ["parallel", "並列"],
                 ["annotated", "注釈"],
                 ["topdown", "鳥瞰図"],
-                ["compare", "元画像比較"],
+                ["original", "元画像"],
               ] as const).map(([id, label]) => (
                 <button type="button" key={id} role="tab" aria-selected={viewerMode === id} className={viewerMode === id ? "mode-active" : ""} onClick={() => setViewerMode(id)}>{label}</button>
               ))}
@@ -550,6 +612,7 @@ export default function Workbench() {
           </div>
         </aside>
       </div>
+      )}
     </main>
   );
 }
