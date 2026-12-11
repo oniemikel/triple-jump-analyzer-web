@@ -7,6 +7,7 @@ import {
   Camera,
   Check,
   CheckCircle2,
+  ClipboardPaste,
   Circle,
   Clock3,
   Download,
@@ -138,6 +139,7 @@ export default function Workbench() {
   const [concurrency, setConcurrency] = useState(2);
   const [isDragging, setIsDragging] = useState(false);
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
+  const [clipboardMessage, setClipboardMessage] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
@@ -214,6 +216,69 @@ export default function Workbench() {
       setValidationErrors(errors);
     }
   }, []);
+
+  const addClipboardFiles = useCallback((files: File[]) => {
+    const supportedFiles = files.filter((file) => ["image/jpeg", "image/png", "image/webp"].includes(file.type));
+    if (!supportedFiles.length) return false;
+
+    const timestamp = new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14);
+    addFiles(supportedFiles.map((file, index) => {
+      const extension = file.type === "image/jpeg" ? "jpg" : file.type.split("/")[1];
+      return new File([file], `clipboard-${timestamp}-${crypto.randomUUID()}-${index + 1}.${extension}`, {
+        type: file.type,
+        lastModified: Date.now(),
+      });
+    }));
+    setClipboardMessage(null);
+    return true;
+  }, [addFiles]);
+
+  const pasteFromClipboard = useCallback(async () => {
+    setClipboardMessage(null);
+    if (!navigator.clipboard?.read) {
+      setClipboardMessage("このブラウザーではボタンからの読み取りに対応していません。画像をコピーして Ctrl+V をお試しください。");
+      return;
+    }
+
+    try {
+      const clipboardItems = await navigator.clipboard.read();
+      const imageFiles: File[] = [];
+      for (const clipboardItem of clipboardItems) {
+        for (const type of clipboardItem.types.filter((value) => value.startsWith("image/"))) {
+          const blob = await clipboardItem.getType(type);
+          imageFiles.push(new File([blob], `clipboard-image.${type.split("/")[1]}`, {
+            type,
+            lastModified: Date.now(),
+          }));
+        }
+      }
+
+      if (!addClipboardFiles(imageFiles)) {
+        setClipboardMessage("対応画像（JPG / PNG / WEBP）がありません。画像をコピーしてからお試しください。");
+      }
+    } catch (error) {
+      setClipboardMessage(error instanceof Error && error.name === "NotAllowedError"
+        ? "クリップボードへのアクセスが許可されませんでした。画像をコピーして Ctrl+V で貼り付けてください。"
+        : "クリップボードから画像を読み込めませんでした。画像をコピーして Ctrl+V でお試しください。");
+    }
+  }, [addClipboardFiles]);
+
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      const clipboardItems = Array.from(event.clipboardData?.items ?? []);
+      const imageFiles = clipboardItems
+        .filter((item) => item.type.startsWith("image/"))
+        .map((item) => item.getAsFile())
+        .filter((file): file is File => file !== null);
+      if (!imageFiles.length) return;
+
+      event.preventDefault();
+      addClipboardFiles(imageFiles);
+    };
+
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [addClipboardFiles]);
 
   const handleDrop = async (event: DragEvent<HTMLElement>) => {
     event.preventDefault();
@@ -403,9 +468,14 @@ export default function Workbench() {
               <button type="button" className="button button-secondary" onClick={(event) => { event.stopPropagation(); folderInputRef.current?.click(); }}>
                 <FolderOpen size={15} /> フォルダから追加
               </button>
+              <button type="button" className="button button-secondary clipboard-button" onClick={(event) => { event.stopPropagation(); void pasteFromClipboard(); }}>
+                <ClipboardPaste size={15} /> クリップボードから貼り付け
+              </button>
             </div>
             <span className="welcome-formats">ここにドラッグ＆ドロップ · JPG / PNG / WEBP · 最大 10 MB / 枚</span>
+            <span className="paste-hint">画像をコピーして Ctrl+V でも追加できます</span>
           </div>
+          {clipboardMessage && <p className="clipboard-message" role="status">{clipboardMessage}</p>}
           {validationErrors.length > 0 && (
             <div className="validation-list welcome-validation" role="alert">
               <div className="validation-heading"><AlertCircle size={14} /> 追加できないファイル</div>

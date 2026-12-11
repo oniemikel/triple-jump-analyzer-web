@@ -101,9 +101,12 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .welcome-drop-card h2 { margin: 0; color: #f4f4f5; font-size: 17px; font-weight: 650; }
 .welcome-drop-card > p { margin: 8px 0 21px; color: #a1a1aa; font-size: 11px; }
 .welcome-actions { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+.clipboard-button { grid-column: 1 / -1; }
 .button-primary { min-height: 40px; padding: 0 12px; color: #052e25; background: #6ee7b7; }
 .button-secondary { min-height: 40px; padding: 0 10px; color: #d4d4d8; background: #27272a; border-color: rgba(255,255,255,.1); }
 .welcome-formats { margin-top: 19px; color: #71717a; font-size: 9px; }
+.paste-hint { margin-top: 8px; color: #a1a1aa; font-size: 10px; }
+.clipboard-message { margin: 0; color: #fcd34d; font-size: 10px; line-height: 1.5; text-align: center; }
 .welcome-footnote { position: absolute; right: 0; bottom: 29px; left: 0; display: flex; align-items: center; justify-content: center; gap: 7px; color: #71717a; font-size: 10px; }
 .welcome-footnote svg { color: #a1a1aa; }
 .welcome-validation { position: absolute; right: 0; bottom: 55px; left: 0; }
