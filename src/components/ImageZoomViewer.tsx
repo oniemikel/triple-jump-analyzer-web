@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Maximize2, Minus, Plus } from "lucide-react";
+import { Download, Maximize2, Minus, Plus } from "lucide-react";
 import type { AnalysisItem } from "@/types/triple-jump";
 
-export type ViewerMode = "parallel" | "annotated" | "topdown" | "compare";
+export type ViewerMode = "parallel" | "annotated" | "topdown" | "original";
 
 interface ImageZoomViewerProps {
   item: AnalysisItem | null;
@@ -15,12 +15,15 @@ interface ZoomPaneProps {
   title: string;
   src?: string;
   alt: string;
+  downloadName?: string;
 }
 
-function ZoomPane({ title, src, alt }: ZoomPaneProps) {
+function ZoomPane({ title, src, alt, downloadName }: ZoomPaneProps) {
   const [scale, setScale] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
   const dragStart = useRef<{ x: number; y: number; offsetX: number; offsetY: number } | null>(null);
+  const pinchStart = useRef<{ distance: number; scale: number } | null>(null);
 
   const reset = () => {
     setScale(1);
@@ -47,6 +50,11 @@ function ZoomPane({ title, src, alt }: ZoomPaneProps) {
           <button type="button" aria-label="Reset zoom" onClick={reset}>
             <Maximize2 size={13} />
           </button>
+          {src && downloadName && (
+            <a className="zoom-download" href={src} download={downloadName} aria-label="解析画像をダウンロード">
+              <Download size={14} />
+            </a>
+          )}
         </div>
       </div>
       <div
@@ -57,27 +65,44 @@ function ZoomPane({ title, src, alt }: ZoomPaneProps) {
           changeScale(event.deltaY < 0 ? 0.2 : -0.2);
         }}
         onPointerDown={(event) => {
-          if (scale <= 1 || !src) return;
+          if (!src) return;
           event.currentTarget.setPointerCapture(event.pointerId);
-          dragStart.current = {
-            x: event.clientX,
-            y: event.clientY,
-            offsetX: offset.x,
-            offsetY: offset.y,
-          };
+          pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+          if (pointers.current.size === 1 && scale > 1) {
+            dragStart.current = { x: event.clientX, y: event.clientY, offsetX: offset.x, offsetY: offset.y };
+          } else if (pointers.current.size === 2) {
+            const [first, second] = Array.from(pointers.current.values());
+            pinchStart.current = {
+              distance: Math.hypot(first.x - second.x, first.y - second.y),
+              scale,
+            };
+            dragStart.current = null;
+          }
         }}
         onPointerMove={(event) => {
+          if (!pointers.current.has(event.pointerId)) return;
+          pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+          if (pointers.current.size >= 2 && pinchStart.current) {
+            const [first, second] = Array.from(pointers.current.values());
+            const distance = Math.hypot(first.x - second.x, first.y - second.y);
+            setScale(Math.min(8, Math.max(1, pinchStart.current.scale * distance / pinchStart.current.distance)));
+            return;
+          }
           if (!dragStart.current) return;
           setOffset({
             x: dragStart.current.offsetX + event.clientX - dragStart.current.x,
             y: dragStart.current.offsetY + event.clientY - dragStart.current.y,
           });
         }}
-        onPointerUp={() => {
+        onPointerUp={(event) => {
+          pointers.current.delete(event.pointerId);
           dragStart.current = null;
+          pinchStart.current = null;
         }}
-        onPointerCancel={() => {
+        onPointerCancel={(event) => {
+          pointers.current.delete(event.pointerId);
           dragStart.current = null;
+          pinchStart.current = null;
         }}
         onDoubleClick={reset}
       >
@@ -106,6 +131,7 @@ export default function ImageZoomViewer({ item, mode }: ImageZoomViewerProps) {
   const annotatedUrl = item?.result?.annotated_image?.url ?? undefined;
   const topdownUrl = item?.result?.topdown_image?.url ?? undefined;
   const originalUrl = useMemo(() => item ? URL.createObjectURL(item.file) : undefined, [item?.id, item?.file]);
+  const downloadName = item?.file.name.replace(/\.[^.]+$/, ".jpg") ?? "analysis.jpg";
   useEffect(() => () => {
     if (originalUrl) URL.revokeObjectURL(originalUrl);
   }, [originalUrl]);
@@ -116,17 +142,12 @@ export default function ImageZoomViewer({ item, mode }: ImageZoomViewerProps) {
   if (mode === "topdown") {
     return <div className="viewer-grid single-view"><ZoomPane title="鳥瞰図" src={topdownUrl} alt="Top-down view" /></div>;
   }
-  if (mode === "compare") {
-    return (
-      <div className="viewer-grid">
-        <ZoomPane title="元画像" src={originalUrl} alt="Original uploaded image" />
-        <ZoomPane title="解析結果画像" src={annotatedUrl} alt="Annotated analysis result" />
-      </div>
-    );
+  if (mode === "original") {
+    return <div className="viewer-grid single-view"><ZoomPane title="元画像" src={originalUrl} alt="Original uploaded image" /></div>;
   }
   return (
     <div className="viewer-grid">
-      <ZoomPane title="解析結果画像" src={annotatedUrl} alt="Annotated analysis result" />
+      <ZoomPane title="解析結果画像" src={annotatedUrl} alt="Annotated analysis result" downloadName={downloadName} />
       <ZoomPane title="鳥瞰図" src={topdownUrl} alt="Top-down view" />
     </div>
   );
