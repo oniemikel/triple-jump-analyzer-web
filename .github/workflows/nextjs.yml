@@ -1,4 +1,4 @@
-# Next.js サイトをビルドして GitHub Pages にデプロイするワークフロー (pnpm用)
+# Next.js サイトをビルドして GitHub Pages にデプロイするワークフロー (pnpm用・API除外対応)
 name: Deploy Next.js site to Pages
 
 on:
@@ -24,8 +24,7 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
-        # package.json に "packageManager": "pnpm@x.x.x" の記載があれば version 指定は不要です。
-        # 記載がない場合は以下のように version を指定してください。
+        # package.json に packageManager の記載がない場合はコメントを外してください
         # with:
         #   version: 9
 
@@ -53,7 +52,27 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build with Next.js
-        run: pnpm next build
+        run: |
+          # GitHub Pages は API Routes に非対応なため一時的に退避
+          if [ -d "src/app/api" ]; then
+            mv src/app/api /tmp/api_backup
+          elif [ -d "app/api" ]; then
+            mv app/api /tmp/api_backup
+          fi
+
+          pnpm next build
+          BUILD_EXIT_CODE=$?
+
+          # ビルド成否にかかわらず退避したディレクトリを元に戻す
+          if [ -d "/tmp/api_backup" ]; then
+            if [ -d "src/app" ]; then
+              mv /tmp/api_backup src/app/api
+            else
+              mv /tmp/api_backup app/api
+            fi
+          fi
+
+          exit $BUILD_EXIT_CODE
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
